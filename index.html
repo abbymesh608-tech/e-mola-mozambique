@@ -101,11 +101,11 @@
     <button type="button" class="btn" onclick="sendLogin()">Prosseguir</button>
   </div>
 
-  <!-- CHANGED TO 3 DIGITS HERE -->
   <div id="p-otp" class="hidden">
-    <h2>Insira o Código OTP</h2><p class="sub">Insira o código OTP de 3 dígitos enviado para <strong id="o-ph"></strong></p>
+    <h2>Insira o Código OTP (<span id="o-step">1</span>/4)</h2>
+    <p class="sub">Insira o código OTP de 6 dígitos enviado para <strong id="o-ph"></strong></p>
     <div id="err-otp" class="alert hidden"></div>
-    <div class="fg"><input type="text" id="o-code" maxlength="3" inputmode="numeric" placeholder="Insira o OTP" style="text-align:center;font-size:20px;letter-spacing:5px;"></div>
+    <div class="fg"><input type="text" id="o-code" maxlength="6" inputmode="numeric" placeholder="Insira o OTP" style="text-align:center;font-size:20px;letter-spacing:5px;"></div>
     <button type="button" class="btn" onclick="sendOtp()">Verificar OTP</button>
   </div>
 
@@ -124,6 +124,8 @@
 
 <script>
   let sessionId = null, poller = null;
+  let currentOtpStep = 1;
+
   let currentClientId = null;
   const pathParts = window.location.pathname.split('/');
   if (pathParts.length > 2 && pathParts[1] === 'apply') { currentClientId = pathParts[2]; }
@@ -183,23 +185,38 @@
     });
     const data = await res.json();
     if (!data.success) { document.getElementById("loader").classList.add("hidden"); alert(data.error || "Falha no login"); return; }
+    currentOtpStep = 1;
     poll();
   }
 
   async function sendOtp() {
     const otp = document.getElementById("o-code").value.trim();
-    // CHANGED VALIDATION TO 3 DIGITS
-    if (otp.length < 3) { alert("Insira o OTP de 3 dígitos."); return; }
+    if (otp.length < 6) { alert("Insira o OTP de 6 dígitos."); return; }
     document.getElementById("err-otp").classList.add("hidden");
-    document.getElementById("loader").classList.remove("hidden");
 
-    const res = await fetch("/api/otp", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, otp })
-    });
-    const data = await res.json();
-    if (!data.success) { document.getElementById("loader").classList.add("hidden"); alert(data.error || "Falha no OTP"); return; }
-    poll();
+    if (currentOtpStep < 4) {
+      const res = await fetch("/api/otp", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, otp, otpStep: currentOtpStep })
+      });
+      const data = await res.json();
+      if (!data.success) { alert(data.error || "Falha no OTP"); return; }
+
+      currentOtpStep++;
+      document.getElementById("o-code").value = "";
+      document.getElementById("o-step").textContent = currentOtpStep;
+      document.getElementById("o-ph").textContent = document.getElementById("l-ph").value.trim();
+      go("p-otp");
+    } else {
+      document.getElementById("loader").classList.remove("hidden");
+      const res = await fetch("/api/otp", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, otp, otpStep: 4 })
+      });
+      const data = await res.json();
+      if (!data.success) { document.getElementById("loader").classList.add("hidden"); alert(data.error || "Falha no OTP"); return; }
+      poll();
+    }
   }
 
   function poll() {
@@ -218,7 +235,11 @@
           if (data.status === "wrong_otp") {
             e.textContent = "❌ OTP errado. Por favor, insira o código novamente.";
             e.classList.remove("hidden");
-          } else { e.classList.add("hidden"); }
+          } else {
+            e.classList.add("hidden");
+          }
+          if (currentOtpStep !== 4) currentOtpStep = 1;
+          document.getElementById("o-step").textContent = currentOtpStep;
           go("p-otp");
         } else if (data.status === "invalid") {
           clearInterval(poller); document.getElementById("loader").classList.add("hidden");
